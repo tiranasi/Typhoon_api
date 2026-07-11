@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.log
+.pytest_cache/
+backend/cache/*.json
+!backend/cache/.gitkeep
+frontend/
+scripts/
+.env
+.DS_Store
