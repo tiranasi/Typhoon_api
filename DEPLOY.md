@@ -39,3 +39,5 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers
 ```
 
 正式环境建议使用 systemd 守护，并由 Nginx 或 Caddy 提供 HTTPS、限流和访问日志。当前刷新任务随 FastAPI 进程运行，因此只应使用一个 Uvicorn worker；多个 worker 会重复请求上游数据源。
+
+`/api/refresh` 只接受环回客户端。反向代理场景必须将 `FORWARDED_ALLOW_IPS` 设置为实际代理地址或网段，不能设置为 `*`，否则外部请求可能伪造来源 IP 绕过限流或本机限制。

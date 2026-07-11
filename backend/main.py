@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import ipaddress
 import json
+import math
 import os
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -40,6 +44,56 @@ STATE: dict[str, Any] = {
 }
 
 STATE_LOCK = asyncio.Lock()
+
+
+class IpRateLimiter:
+    def __init__(self, limit: int, window_seconds: int = 60) -> None:
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self._requests: defaultdict[str, deque[float]] = defaultdict(deque)
+        self._lock = asyncio.Lock()
+
+    async def __call__(self, request: Request) -> None:
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+
+        async with self._lock:
+            timestamps = self._requests[client_ip]
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+
+            if len(timestamps) >= self.limit:
+                retry_after = max(1, math.ceil(self.window_seconds - (now - timestamps[0])))
+                raise HTTPException(
+                    status_code=429,
+                    detail="请求过于频繁，请稍后重试",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+            timestamps.append(now)
+
+
+TYPHOON_LIST_LIMITER = IpRateLimiter(limit=60)
+TYPHOON_DETAIL_LIMITER = IpRateLimiter(limit=20)
+
+
+async def limit_typhoon_list(request: Request) -> None:
+    await TYPHOON_LIST_LIMITER(request)
+
+
+async def limit_typhoon_detail(request: Request) -> None:
+    await TYPHOON_DETAIL_LIMITER(request)
+
+
+async def require_loopback_client(request: Request) -> None:
+    client_ip = request.client.host if request.client else ""
+    try:
+        is_loopback = ipaddress.ip_address(client_ip.split("%", 1)[0]).is_loopback
+    except ValueError:
+        is_loopback = False
+    if not is_loopback:
+        raise HTTPException(status_code=403, detail="该接口仅允许服务器本机调用")
 
 
 def now_iso() -> str:
@@ -173,12 +227,12 @@ async def health() -> dict[str, Any]:
     }
 
 
-@app.get("/api/typhoons")
+@app.get("/api/typhoons", dependencies=[Depends(limit_typhoon_list)])
 async def typhoons() -> dict[str, Any]:
     return await state_snapshot()
 
 
-@app.post("/api/refresh")
+@app.post("/api/refresh", dependencies=[Depends(require_loopback_client)])
 async def refresh() -> JSONResponse:
     try:
         snapshot = await refresh_from_source()
@@ -192,7 +246,7 @@ async def refresh() -> JSONResponse:
         raise HTTPException(status_code=502, detail=f"台风源刷新失败: {exc}") from exc
 
 
-@app.get("/api/typhoons/{typhoon_id}")
+@app.get("/api/typhoons/{typhoon_id}", dependencies=[Depends(limit_typhoon_detail)])
 async def typhoon_detail(typhoon_id: int) -> dict[str, Any]:
     snapshot = await state_snapshot()
     for typhoon in snapshot.get("typhoons", []):
