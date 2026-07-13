@@ -1,0 +1,16 @@
+services:
+  typhoon:
+    build: .
+    container_name: rokidwindy
+    restart: unless-stopped
+    environment:
+      REFRESH_INTERVAL_SECONDS: ${REFRESH_INTERVAL_SECONDS:-1800}
+      NMC_BASE_URL: ${NMC_BASE_URL:-https://typhoon.nmc.cn/weatherservice/}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    ports:
+      - "8000:8000"
+    volumes:
+      - typhoon-cache:/app/cache
+
+volumes:
+  typhoon-cache:
