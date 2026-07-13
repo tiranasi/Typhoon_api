@@ -57,7 +57,11 @@ def parse_nmc_time(value: Any) -> str | None:
     if value in (None, ""):
         return None
     try:
-        parsed = datetime.strptime(str(value), "%Y%m%d%H%M").replace(tzinfo=CHINA_TZ)
+        parsed = (
+            datetime.strptime(str(value), "%Y%m%d%H%M")
+            .replace(tzinfo=timezone.utc)
+            .astimezone(CHINA_TZ)
+        )
         return parsed.isoformat()
     except ValueError:
         return None
