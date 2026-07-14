@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime, timedelta, timezone
+from math import isfinite
 from typing import Any
 
 import httpx
@@ -95,6 +96,21 @@ def safe_int(value: Any) -> int | None:
         return None
 
 
+def wind_force_level(wind_speed_ms: Any) -> int | None:
+    speed = safe_float(wind_speed_ms)
+    if speed is None or not isfinite(speed) or speed < 0:
+        return None
+
+    upper_bounds = (
+        0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8,
+        24.5, 28.5, 32.7, 37.0, 41.5, 46.2, 51.0, 56.1,
+    )
+    for level, upper_bound in enumerate(upper_bounds):
+        if speed < upper_bound:
+            return level
+    return 17
+
+
 def normalize_summary(row: list[Any]) -> dict[str, Any]:
     return {
         "id": safe_int(row[0]),
@@ -126,6 +142,8 @@ def normalize_forecast(row: list[Any]) -> dict[str, Any]:
         valid_time = (datetime.fromisoformat(base_time) + timedelta(hours=hour)).isoformat()
 
     strength = str(row[7] or "") if len(row) > 7 else ""
+    wind_speed = safe_int(row[5] if len(row) > 5 else None)
+    wind_level = wind_force_level(wind_speed)
     return {
         "hour": hour,
         "base_time": base_time,
@@ -134,7 +152,9 @@ def normalize_forecast(row: list[Any]) -> dict[str, Any]:
         "lon": safe_float(row[2] if len(row) > 2 else None),
         "lat": safe_float(row[3] if len(row) > 3 else None),
         "pressure_hpa": safe_int(row[4] if len(row) > 4 else None),
-        "wind_speed_ms": safe_int(row[5] if len(row) > 5 else None),
+        "wind_speed_ms": wind_speed,
+        "wind_force_level": wind_level,
+        "wind_force_label": f"{wind_level}级" if wind_level is not None else None,
         "org": str(row[6] or "") if len(row) > 6 else "",
         "strength": strength,
         "strength_zh": STRENGTH_ZH.get(strength, strength),
@@ -145,6 +165,8 @@ def normalize_point(row: list[Any]) -> dict[str, Any]:
     time_iso = parse_nmc_time(row[1] if len(row) > 1 else None)
     strength = str(row[3] or "") if len(row) > 3 else ""
     direction = str(row[8] or "") if len(row) > 8 else ""
+    wind_speed = safe_int(row[7] if len(row) > 7 else None)
+    wind_level = wind_force_level(wind_speed)
     wind_radii = row[10] if len(row) > 10 and isinstance(row[10], list) else []
     forecasts = row[11] if len(row) > 11 and isinstance(row[11], dict) else {}
 
@@ -165,7 +187,9 @@ def normalize_point(row: list[Any]) -> dict[str, Any]:
         "lon": safe_float(row[4] if len(row) > 4 else None),
         "lat": safe_float(row[5] if len(row) > 5 else None),
         "pressure_hpa": safe_int(row[6] if len(row) > 6 else None),
-        "wind_speed_ms": safe_int(row[7] if len(row) > 7 else None),
+        "wind_speed_ms": wind_speed,
+        "wind_force_level": wind_level,
+        "wind_force_label": f"{wind_level}级" if wind_level is not None else None,
         "move_direction": direction,
         "move_direction_zh": DIRECTION_ZH.get(direction, direction),
         "move_speed_kmh": safe_int(row[9] if len(row) > 9 else None),
