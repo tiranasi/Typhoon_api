@@ -129,6 +129,7 @@ async def refresh_from_source() -> dict[str, Any]:
     async with NmcClient(base_url=NMC_BASE_URL) as client:
         summaries = await client.fetch_list()
         active_summaries = [item for item in summaries if item.get("status") == "start"]
+        active_ids = {item.get("id") for item in active_summaries}
         ids_to_fetch = [item["id"] for item in active_summaries if item.get("id")]
         if not ids_to_fetch and summaries:
             ids_to_fetch = [summaries[0]["id"]]
@@ -137,7 +138,9 @@ async def refresh_from_source() -> dict[str, Any]:
         detail_errors: list[str] = []
         for typhoon_id in ids_to_fetch[:8]:
             try:
-                details.append(await client.fetch_detail(typhoon_id))
+                detail = await client.fetch_detail(typhoon_id)
+                detail["is_active"] = typhoon_id in active_ids
+                details.append(detail)
             except Exception as exc:  # noqa: BLE001 - keep other storms usable if one detail fails.
                 detail_errors.append(f"{typhoon_id}: {exc}")
 
